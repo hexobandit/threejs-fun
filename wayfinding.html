@@ -1,0 +1,608 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Bearing — Wayfinding, done the right way</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;500&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet" />
+<style>
+  :root {
+    --sky: #eef5fa;
+    --ink: #0d2437;
+    --dim: #5f7789;
+    --blue: #3aa9e8;
+    --orange: #f5941f;
+    --green: #8cc63f;
+    --hairline: rgba(13, 36, 55, 0.08);
+    --display: "Space Grotesk", "Helvetica Neue", sans-serif;
+    --body: "Inter", "Helvetica Neue", sans-serif;
+    --mono: "IBM Plex Mono", ui-monospace, monospace;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    background: var(--sky);
+    color: var(--ink);
+    font-family: var(--body);
+    font-size: 17px;
+    line-height: 1.6;
+    overflow-x: hidden;
+  }
+
+  ::selection { background: var(--orange); color: #fff; }
+
+  a { color: inherit; }
+  a:focus-visible {
+    outline: 2px solid var(--orange);
+    outline-offset: 3px;
+    border-radius: 4px;
+  }
+
+  #scene {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    display: block;
+    z-index: 0;
+  }
+
+  .spacer { height: 620vh; }
+
+  /* ---------- chrome ---------- */
+
+  .site-header {
+    position: fixed;
+    top: 0; left: 0; right: 0;
+    z-index: 30;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 1.1rem 1.8rem;
+    border-bottom: 1px solid var(--hairline);
+    background: linear-gradient(to bottom, rgba(238,245,250,0.85), rgba(238,245,250,0));
+    -webkit-backdrop-filter: blur(8px);
+    backdrop-filter: blur(8px);
+  }
+
+  .brand {
+    display: flex;
+    align-items: baseline;
+    gap: 0.75rem;
+    text-decoration: none;
+  }
+  .brand strong {
+    font-family: var(--display);
+    font-weight: 700;
+    font-size: 1.15rem;
+    letter-spacing: -0.01em;
+  }
+  .brand strong::after {
+    content: "↗";
+    color: var(--orange);
+    margin-left: 0.1em;
+  }
+  .brand span {
+    font-family: var(--mono);
+    font-size: 0.65rem;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--dim);
+  }
+
+  .coords {
+    font-family: var(--mono);
+    font-size: 0.65rem;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--dim);
+  }
+
+  .hud {
+    position: fixed;
+    left: 1.8rem;
+    bottom: 1.5rem;
+    z-index: 30;
+    font-family: var(--mono);
+    font-size: 0.7rem;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--dim);
+    pointer-events: none;
+  }
+  .hud b {
+    font-weight: 500;
+    color: var(--ink);
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* progress rail */
+  .rail {
+    position: fixed;
+    right: 1.8rem;
+    top: 50%;
+    transform: translateY(-50%);
+    z-index: 30;
+    height: 200px;
+    width: 2px;
+    background: rgba(13, 36, 55, 0.12);
+    pointer-events: none;
+  }
+  .rail-fill {
+    position: absolute;
+    inset: 0;
+    background: var(--ink);
+    transform-origin: top;
+    transform: scaleY(0);
+  }
+  .rail-dot {
+    position: absolute;
+    left: 50%;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--sky);
+    border: 2px solid rgba(13, 36, 55, 0.25);
+    transform: translate(-50%, -50%);
+    transition: background 0.3s, border-color 0.3s;
+  }
+  .rail-dot.active {
+    background: var(--orange);
+    border-color: var(--orange);
+  }
+
+  /* ---------- journey stops ---------- */
+
+  .stops {
+    position: fixed;
+    inset: 0;
+    z-index: 20;
+    pointer-events: none;
+  }
+
+  .stop {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    padding: 6rem 8vw 4rem;
+    opacity: 0;
+  }
+  .stop.right { justify-content: flex-end; }
+
+  .card { max-width: 580px; position: relative; }
+  .card::before {
+    content: "";
+    position: absolute;
+    inset: -3rem -4rem;
+    background: radial-gradient(ellipse at center, rgba(233,242,248,0.94) 0%, rgba(233,242,248,0.55) 55%, rgba(233,242,248,0) 80%);
+    z-index: -1;
+    pointer-events: none;
+  }
+  .stop.right .card { text-align: right; }
+
+  .eyebrow {
+    font-family: var(--mono);
+    font-size: 0.7rem;
+    font-weight: 500;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    color: var(--orange);
+    margin-bottom: 1.2rem;
+  }
+
+  h1, h2 {
+    font-family: var(--display);
+    font-weight: 700;
+    letter-spacing: -0.03em;
+    line-height: 1.02;
+    text-wrap: balance;
+  }
+  h1 { font-size: clamp(2.8rem, 7.5vw, 6rem); }
+  h2 { font-size: clamp(2.1rem, 5vw, 4rem); }
+
+  .lede {
+    margin-top: 1.4rem;
+    font-size: clamp(1rem, 1.5vw, 1.15rem);
+    color: var(--dim);
+    max-width: 42ch;
+  }
+  .stop.right .lede { margin-left: auto; }
+  .lede em {
+    font-style: normal;
+    color: var(--ink);
+    font-weight: 500;
+  }
+
+  .scroll-hint {
+    margin-top: 2.6rem;
+    font-family: var(--mono);
+    font-size: 0.7rem;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--dim);
+  }
+  .scroll-hint b { color: var(--orange); font-weight: 500; }
+
+  .cta-actions {
+    margin-top: 2.2rem;
+    display: flex;
+    align-items: center;
+    gap: 1.6rem;
+    flex-wrap: wrap;
+  }
+
+  .btn {
+    pointer-events: auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.7rem;
+    background: var(--ink);
+    color: #fff;
+    text-decoration: none;
+    font-family: var(--display);
+    font-weight: 500;
+    font-size: 1.05rem;
+    letter-spacing: 0;
+    padding: 0.95rem 1.8rem;
+    border-radius: 999px;
+    transition: transform 0.2s ease, background 0.2s ease;
+  }
+  .btn:hover { transform: translateX(4px); background: #143850; }
+  .btn i { font-style: normal; color: var(--orange); }
+
+  .top-link {
+    pointer-events: auto;
+    font-family: var(--mono);
+    font-size: 0.72rem;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--dim);
+    text-decoration: none;
+  }
+  .top-link:hover { color: var(--ink); }
+
+  .fineprint {
+    margin-top: 3.4rem;
+    font-family: var(--mono);
+    font-size: 0.65rem;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--dim);
+  }
+
+  @media (max-width: 640px) {
+    .coords { display: none; }
+    .rail { right: 1rem; }
+    .stop { padding: 5rem 1.4rem 4rem; }
+    .stop.right { justify-content: flex-start; }
+    .stop.right .card { text-align: left; }
+    .stop.right .lede { margin-left: 0; }
+  }
+</style>
+</head>
+<body>
+
+<canvas id="scene" aria-hidden="true"></canvas>
+
+<header class="site-header">
+  <a class="brand" href="#" onclick="window.scrollTo({top:0,behavior:'smooth'});return false;">
+    <strong>Bearing</strong>
+    <span>Wayfinding studio</span>
+  </a>
+  <div class="coords">Route 01 · Concourse A → Gate A·36</div>
+</header>
+
+<div class="hud" aria-hidden="true">
+  <span id="hudStage">Orient</span> — <b id="hudMeter">000 m</b> / <span id="hudTotal">000 m</span>
+</div>
+
+<div class="rail" aria-hidden="true">
+  <div class="rail-fill" id="railFill"></div>
+</div>
+
+<div class="stops">
+
+  <section class="stop" data-center="0.0" data-width="0.14" data-stage="Orient">
+    <div class="card">
+      <p class="eyebrow">You are here</p>
+      <h1>Wayfinding,<br />done the right&nbsp;way.</h1>
+      <p class="lede">One line on the floor beats a hundred signs on the wall. We design routes people follow <em>without thinking about them.</em></p>
+      <p class="scroll-hint"><b>↓</b> Scroll to walk the route</p>
+    </div>
+  </section>
+
+  <section class="stop right" data-center="0.30" data-width="0.11" data-stage="Decide">
+    <div class="card">
+      <p class="eyebrow">Junction 01 — decision point</p>
+      <h2>Every hesitation is a design brief.</h2>
+      <p class="lede">People don't get lost in corridors. They get lost at corners. We find every point where a route splits — and make the right way the <em>obvious way.</em></p>
+    </div>
+  </section>
+
+  <section class="stop" data-center="0.55" data-width="0.11" data-stage="Align">
+    <div class="card">
+      <p class="eyebrow">Junction 02 — sightlines</p>
+      <h2>If you can see the next cue, you never feel lost.</h2>
+      <p class="lede">We chain every marker to the one after it. No dead ends, no doubt — just a line you can trust <em>all the way to the door.</em></p>
+    </div>
+  </section>
+
+  <section class="stop" data-center="0.97" data-width="0.11" data-stage="Arrive">
+    <div class="card">
+      <p class="eyebrow">Arrival — the whole route</p>
+      <h2>From lost to located.</h2>
+      <p class="lede">That was one route. We do this for airports, hospitals, campuses and cities — <em>at every scale.</em></p>
+      <div class="cta-actions">
+        <a class="btn" href="mailto:hello@bearing.studio">Start a project <i>→</i></a>
+        <a class="top-link" href="#" onclick="window.scrollTo({top:0,behavior:'smooth'});return false;">↑ Walk it again</a>
+      </div>
+      <p class="fineprint">Bearing↗ Studio — Signage · Systems · Placemaking — Built with three.js</p>
+    </div>
+  </section>
+
+</div>
+
+<div class="spacer" aria-hidden="true"></div>
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.166.1/build/three.module.js"
+  }
+}
+</script>
+
+<script type="module">
+import * as THREE from "three";
+
+const prefersReducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+// ---------- scene ----------
+
+const SKY = 0xe9f2f8;
+const canvas = document.getElementById("scene");
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(SKY);
+scene.fog = new THREE.Fog(SKY, 14, 85);
+
+const camera = new THREE.PerspectiveCamera(55, 1, 0.1, 600);
+
+// floor — flat, clinical white
+const floor = new THREE.Mesh(
+  new THREE.PlaneGeometry(600, 600),
+  new THREE.MeshBasicMaterial({ color: 0xf6fafd })
+);
+floor.rotation.x = -Math.PI / 2;
+floor.position.z = -80;
+scene.add(floor);
+
+// ---------- ribbon arrows ----------
+
+const UP = new THREE.Vector3(0, 1, 0);
+
+function makeRibbon(points, { width, color, y, head = true, headScale = 3 }) {
+  const curve = new THREE.CatmullRomCurve3(points.map(p => new THREE.Vector3(p[0], 0, p[1])));
+  const SEG = 220;
+  const pos = [];
+  const idx = [];
+  for (let i = 0; i <= SEG; i++) {
+    const u = i / SEG;
+    const p = curve.getPointAt(u);
+    const t = curve.getTangentAt(u);
+    const side = new THREE.Vector3().crossVectors(t, UP).normalize();
+    // taper in at the start so ribbons appear from the floor
+    const w = (width / 2) * Math.min(u * 12, 1);
+    pos.push(p.x + side.x * w, y, p.z + side.z * w);
+    pos.push(p.x - side.x * w, y, p.z - side.z * w);
+    if (i < SEG) {
+      const a = i * 2;
+      idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+  geo.setIndex(idx);
+  const mat = new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide });
+  const mesh = new THREE.Mesh(geo, mat);
+  scene.add(mesh);
+
+  if (head) {
+    const end = curve.getPointAt(1);
+    const t = curve.getTangentAt(1);
+    const side = new THREE.Vector3().crossVectors(t, UP).normalize();
+    const hw = (width * headScale) / 2;
+    const hl = width * headScale * 0.95;
+    const back = end.clone();
+    const tip = end.clone().addScaledVector(t, hl);
+    const notch = end.clone().addScaledVector(t, hl * 0.22);
+    const l = back.clone().addScaledVector(side, hw);
+    const r = back.clone().addScaledVector(side, -hw);
+    const hgeo = new THREE.BufferGeometry();
+    hgeo.setAttribute("position", new THREE.Float32BufferAttribute([
+      l.x, y, l.z,  tip.x, y, tip.z,  notch.x, y, notch.z,
+      notch.x, y, notch.z,  tip.x, y, tip.z,  r.x, y, r.z,
+    ], 3));
+    scene.add(new THREE.Mesh(hgeo, mat));
+  }
+  return curve;
+}
+
+// main route — the one the camera walks
+const mainCurve = makeRibbon(
+  [[0, 14], [0, 2], [-2.2, -14], [2.2, -32], [-1.6, -50], [0.4, -68], [-0.4, -86], [-3, -102], [0, -120], [0, -132]],
+  { width: 2.1, color: 0x3aa9e8, y: 0.02, headScale: 2.6 }
+);
+
+// orange — peels off left at junction 01
+makeRibbon(
+  [[1.3, 0], [1.1, -10], [0.4, -17], [-2.4, -22], [-6.5, -23.5]],
+  { width: 1.5, color: 0xf5941f, y: 0.045 }
+);
+
+// green — wanders off right at junction 02
+makeRibbon(
+  [[-1.2, -26], [0.6, -38], [2.8, -44], [1.9, -50], [4.2, -56], [7.5, -58.5]],
+  { width: 1.5, color: 0x8cc63f, y: 0.032 }
+);
+
+// second orange — late exit before arrival
+makeRibbon(
+  [[0.2, -78], [-0.8, -90], [-3.6, -96], [-7.2, -97.5]],
+  { width: 1.5, color: 0xf5941f, y: 0.045 }
+);
+
+const ROUTE_LEN = Math.round(mainCurve.getLength());
+
+// ---------- corridor gates ----------
+
+const gateMat = new THREE.MeshBasicMaterial({ color: 0xdfeaf3 });
+const postGeo = new THREE.BoxGeometry(0.32, 5.4, 0.32);
+const barGeo = new THREE.BoxGeometry(11, 0.32, 0.32);
+for (const z of [-10, -30, -50, -70, -90, -110]) {
+  const g = new THREE.Group();
+  const l = new THREE.Mesh(postGeo, gateMat);
+  l.position.set(-5.4, 2.7, 0);
+  const r = new THREE.Mesh(postGeo, gateMat);
+  r.position.set(5.4, 2.7, 0);
+  const bar = new THREE.Mesh(barGeo, gateMat);
+  bar.position.set(0, 5.4, 0);
+  g.add(l, r, bar);
+  g.position.z = z;
+  scene.add(g);
+}
+
+// ---------- scroll & camera ----------
+
+let targetP = 0;
+let p = 0;
+
+function readScroll() {
+  const max = document.documentElement.scrollHeight - window.innerHeight;
+  targetP = max > 0 ? Math.min(window.scrollY / max, 1) : 0;
+}
+window.addEventListener("scroll", readScroll, { passive: true });
+
+let mouseX = 0, mouseY = 0;
+window.addEventListener("pointermove", (e) => {
+  mouseX = (e.clientX / window.innerWidth) * 2 - 1;
+  mouseY = (e.clientY / window.innerHeight) * 2 - 1;
+}, { passive: true });
+
+function resize() {
+  renderer.setSize(window.innerWidth, window.innerHeight, false);
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+}
+window.addEventListener("resize", resize);
+resize();
+
+// ---------- overlay stops ----------
+
+const stops = [...document.querySelectorAll(".stop")].map(el => ({
+  el,
+  center: parseFloat(el.dataset.center),
+  width: parseFloat(el.dataset.width),
+  stage: el.dataset.stage,
+}));
+const hudStage = document.getElementById("hudStage");
+const hudMeter = document.getElementById("hudMeter");
+const hudTotal = document.getElementById("hudTotal");
+const railFill = document.getElementById("railFill");
+const rail = document.querySelector(".rail");
+
+hudTotal.textContent = `${ROUTE_LEN} m`;
+
+const dots = stops.map(s => {
+  const d = document.createElement("div");
+  d.className = "rail-dot";
+  d.style.top = `${Math.max(s.center, 0.02) * 100}%`;
+  rail.appendChild(d);
+  return d;
+});
+
+// ---------- animation ----------
+
+const WALK_END = 0.84;      // p beyond this blends to the overhead reveal
+const camPos = new THREE.Vector3();
+const camTarget = new THREE.Vector3();
+const walkPos = new THREE.Vector3();
+const walkTarget = new THREE.Vector3();
+const overheadPos = new THREE.Vector3(0, 128, -56);
+const overheadTarget = new THREE.Vector3(0, 0, -60);
+const tmpSide = new THREE.Vector3();
+
+const smoothstep = (x) => x * x * (3 - 2 * x);
+
+let lastTime = performance.now();
+let elapsed = 0;
+
+function frame(now) {
+  const dt = Math.min((now - lastTime) / 1000, 0.05);
+  lastTime = now;
+  elapsed += dt;
+
+  p += (targetP - p) * (prefersReducedMotion ? 1 : Math.min(dt * 4.5, 1));
+
+  // walking segment
+  const walkP = Math.min(p / WALK_END, 1);
+  const u = Math.min(walkP * 0.965, 0.965);
+  const point = mainCurve.getPointAt(u);
+  const ahead = mainCurve.getPointAt(Math.min(u + 0.05, 1));
+  const tangent = mainCurve.getTangentAt(u);
+  tmpSide.crossVectors(tangent, UP).normalize();
+
+  const bob = prefersReducedMotion ? 0 : Math.sin(elapsed * 1.8) * 0.045;
+  const px = prefersReducedMotion ? 0 : mouseX;
+  const py = prefersReducedMotion ? 0 : mouseY;
+
+  walkPos.copy(point).addScaledVector(tmpSide, -2.4 + px * 0.7);
+  walkPos.y = 2.7 + bob - py * 0.4;
+  walkTarget.copy(ahead);
+  walkTarget.y = 0.9;
+
+  // overhead reveal
+  const t = smoothstep(Math.max(0, Math.min((p - WALK_END) / (1 - WALK_END), 1)));
+
+  camPos.lerpVectors(walkPos, overheadPos, t);
+  camTarget.lerpVectors(walkTarget, overheadTarget, t);
+  camera.up.set(0, 1 - t, -t).normalize();
+  camera.position.copy(camPos);
+  camera.lookAt(camTarget);
+
+  scene.fog.near = 14 + t * 150;
+  scene.fog.far = 85 + t * 400;
+
+  // overlay stops
+  let activeIdx = 0, best = Infinity;
+  for (let i = 0; i < stops.length; i++) {
+    const s = stops[i];
+    const d = Math.abs(p - s.center);
+    const o = Math.max(0, Math.min(1.6 - (d / s.width) * 1.6, 1));
+    s.el.style.opacity = o.toFixed(3);
+    s.el.style.transform = `translateY(${(1 - o) * 28}px)`;
+    s.el.style.visibility = o > 0.01 ? "visible" : "hidden";
+    if (d < best) { best = d; activeIdx = i; }
+  }
+  for (let i = 0; i < dots.length; i++) dots[i].classList.toggle("active", i === activeIdx);
+
+  hudStage.textContent = stops[activeIdx].stage;
+  hudMeter.textContent = `${String(Math.round(walkP * ROUTE_LEN)).padStart(3, "0")} m`;
+  railFill.style.transform = `scaleY(${p})`;
+
+  renderer.render(scene, camera);
+  requestAnimationFrame(frame);
+}
+
+readScroll();
+requestAnimationFrame(frame);
+</script>
+
+</body>
+</html>

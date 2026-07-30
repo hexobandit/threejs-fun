@@ -1,0 +1,792 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>SimpleMermaid — Diagrams that draw themselves</title>
+<style>
+  :root {
+    --bg: #0d1220;
+    --panel: #10192e;
+    --border: #26314d;
+    --text: #f9fafb;
+    --muted: #9ca3af;
+    --primary: #6366f1;
+    --primary-soft: #a5b4fc;
+    --purple: #8b5cf6;
+    --accent: #10b981;
+    --radius: 12px;
+    --font: -apple-system, system-ui, "Segoe UI", Roboto, Inter, sans-serif;
+    --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font);
+    font-size: 17px;
+    line-height: 1.6;
+    overflow-x: hidden;
+  }
+
+  ::selection { background: var(--primary); color: #fff; }
+
+  a { color: inherit; }
+  a:focus-visible {
+    outline: 2px solid var(--primary-soft);
+    outline-offset: 3px;
+    border-radius: 8px;
+  }
+
+  #scene {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    display: block;
+    z-index: 0;
+  }
+
+  .spacer { height: 560vh; }
+
+  /* blurs the 3D scene behind the final screen */
+  .blur-veil {
+    position: fixed;
+    inset: 0;
+    z-index: 10;
+    pointer-events: none;
+    background: rgba(13, 18, 32, 0.35);
+    -webkit-backdrop-filter: blur(16px);
+    backdrop-filter: blur(16px);
+    opacity: 0;
+  }
+
+  /* ---------- chrome ---------- */
+
+  .site-header {
+    position: fixed;
+    top: 0; left: 0; right: 0;
+    z-index: 30;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 1rem 1.8rem;
+    background: linear-gradient(to bottom, rgba(13,18,32,0.9), rgba(13,18,32,0));
+    -webkit-backdrop-filter: blur(8px);
+    backdrop-filter: blur(8px);
+  }
+
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 0.7rem;
+    text-decoration: none;
+    font-weight: 700;
+    font-size: 1.05rem;
+    letter-spacing: -0.01em;
+  }
+  .logo-nodes {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .logo-nodes i {
+    width: 14px;
+    height: 14px;
+    border-radius: 4px;
+    background: #a855f7;
+  }
+  .logo-nodes u {
+    width: 8px;
+    height: 2px;
+    background: #a855f7;
+    border-radius: 1px;
+  }
+
+  .site-link {
+    font-family: var(--mono);
+    font-size: 0.7rem;
+    letter-spacing: 0.06em;
+    color: var(--muted);
+    text-decoration: none;
+  }
+  .site-link:hover { color: var(--text); }
+
+  /* editor-style status bar */
+  .statusbar {
+    position: fixed;
+    left: 1.8rem;
+    bottom: 1.4rem;
+    z-index: 30;
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    font-family: var(--mono);
+    font-size: 0.7rem;
+    letter-spacing: 0.04em;
+    color: var(--muted);
+    background: rgba(16, 25, 46, 0.75);
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    padding: 0.45rem 1rem;
+    pointer-events: none;
+    -webkit-backdrop-filter: blur(6px);
+    backdrop-filter: blur(6px);
+  }
+  .statusbar .dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--accent);
+    box-shadow: 0 0 8px var(--accent);
+  }
+  .statusbar b { color: var(--text); font-weight: 500; font-variant-numeric: tabular-nums; }
+
+  /* ---------- journey stops ---------- */
+
+  .stops {
+    position: fixed;
+    inset: 0;
+    z-index: 20;
+    pointer-events: none;
+  }
+
+  .stop {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    padding: 6rem 7vw 4rem;
+    opacity: 0;
+  }
+  .stop.right { justify-content: flex-end; }
+  .stop.center { justify-content: center; text-align: center; }
+
+  .card { max-width: 620px; position: relative; }
+  .card::before {
+    content: "";
+    position: absolute;
+    inset: -3rem -4rem;
+    background: radial-gradient(ellipse at center, rgba(13,18,32,0.92) 0%, rgba(13,18,32,0.55) 55%, rgba(13,18,32,0) 80%);
+    z-index: -1;
+    pointer-events: none;
+  }
+  .stop.right .card { text-align: right; }
+
+  .eyebrow {
+    font-family: var(--mono);
+    font-size: 0.7rem;
+    font-weight: 500;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    color: var(--accent);
+    margin-bottom: 1.1rem;
+  }
+
+  h1, h2 {
+    font-weight: 800;
+    letter-spacing: -0.025em;
+    line-height: 1.05;
+    text-wrap: balance;
+    color: #fff;
+  }
+  h1 { font-size: clamp(2.7rem, 6.5vw, 5.2rem); }
+  h2 { font-size: clamp(2rem, 4.5vw, 3.6rem); }
+
+  h1 .grad, h2 .grad {
+    background: linear-gradient(135deg, #667eea 0%, #a78bfa 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+
+  .lede {
+    margin-top: 1.3rem;
+    font-size: clamp(1rem, 1.5vw, 1.15rem);
+    color: var(--muted);
+    max-width: 46ch;
+  }
+  .stop.right .lede { margin-left: auto; }
+  .stop.center .lede { margin-left: auto; margin-right: auto; }
+  .lede em { font-style: normal; color: var(--text); font-weight: 500; }
+
+  .scroll-hint {
+    margin-top: 2.4rem;
+    font-family: var(--mono);
+    font-size: 0.7rem;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+  .scroll-hint b { color: var(--primary-soft); font-weight: 500; }
+
+  /* code card */
+  .code {
+    display: inline-block;
+    text-align: left;
+    margin-top: 1.6rem;
+    font-family: var(--mono);
+    font-size: 0.82rem;
+    line-height: 1.75;
+    background: rgba(13, 21, 38, 0.92);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 1.1rem 1.5rem;
+    box-shadow: 0 20px 50px rgba(0, 0, 0, 0.4);
+    white-space: pre;
+    color: #d1d8e4;
+  }
+  .code .k { color: #c4b5fd; }
+  .code .a { color: #10b981; }
+  .code .s { color: #93c5fd; }
+
+  .stats {
+    margin-top: 2rem;
+    display: flex;
+    gap: 2.2rem;
+    justify-content: center;
+    flex-wrap: wrap;
+    font-size: 0.9rem;
+    color: var(--muted);
+  }
+  .stats b { color: #fff; font-weight: 700; }
+
+  .cta-actions {
+    margin-top: 2.2rem;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 1rem;
+    flex-wrap: wrap;
+  }
+
+  .btn {
+    pointer-events: auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.6rem;
+    text-decoration: none;
+    font-weight: 600;
+    font-size: 1rem;
+    padding: 0.9rem 1.7rem;
+    border-radius: var(--radius);
+    transition: transform 0.2s ease, box-shadow 0.2s ease;
+  }
+  .btn-primary {
+    background: #fff;
+    color: #7c3aed;
+    box-shadow: 0 10px 25px rgba(0, 0, 0, 0.35);
+  }
+  .btn-primary:hover { transform: translateY(-2px); box-shadow: 0 16px 35px rgba(99, 102, 241, 0.35); }
+  .btn-ghost {
+    border: 1px solid rgba(249, 250, 251, 0.45);
+    color: #fff;
+  }
+  .btn-ghost:hover { border-color: #fff; transform: translateY(-2px); }
+
+  .fineprint {
+    margin-top: 2.6rem;
+    font-family: var(--mono);
+    font-size: 0.68rem;
+    letter-spacing: 0.06em;
+    color: var(--muted);
+  }
+
+  @media (max-width: 640px) {
+    .site-link { display: none; }
+    .stop { padding: 5rem 1.4rem 4rem; }
+    .stop.right { justify-content: flex-start; }
+    .stop.right .card { text-align: left; }
+    .stop.right .lede { margin-left: 0; }
+    .code { font-size: 0.72rem; }
+  }
+</style>
+</head>
+<body>
+
+<canvas id="scene" aria-hidden="true"></canvas>
+<div class="blur-veil" id="blurVeil" aria-hidden="true"></div>
+
+<header class="site-header">
+  <a class="brand" href="https://simplemermaid.com">
+    <span class="logo-nodes" aria-hidden="true"><i></i><u></u><i></i><u></u><i></i></span>
+    SimpleMermaid
+  </a>
+  <a class="site-link" href="https://simplemermaid.com">simplemermaid.com ↗</a>
+</header>
+
+<div class="statusbar" aria-hidden="true">
+  <span class="dot"></span>
+  <span>live preview</span>
+  <span>·</span>
+  <span>nodes <b id="stNodes">0/7</b></span>
+  <span>·</span>
+  <span>edges <b id="stEdges">0/8</b></span>
+</div>
+
+<div class="stops">
+
+  <section class="stop" data-center="0.0" data-width="0.13">
+    <div class="card">
+      <p class="eyebrow">graph TD — scroll to render</p>
+      <h1>Text in.<br /><span class="grad">Diagram out.</span></h1>
+      <p class="lede">SimpleMermaid is a fast, distraction-free Mermaid.js editor. Write plain text, watch it become a diagram — <em>no login, no backend, fully local.</em></p>
+      <p class="scroll-hint"><b>↓</b> Scroll — dive into the flow</p>
+    </div>
+  </section>
+
+  <section class="stop right" data-center="0.31" data-width="0.13">
+    <div class="card">
+      <p class="eyebrow">01 — write</p>
+      <h2>It's just text.</h2>
+      <p class="lede">A flowchart is six lines of plain syntax. Version it, diff it, paste it in a PR.</p>
+      <pre class="code"><span class="k">graph</span> TD
+  A[💡 Idea] <span class="a">--&gt;</span> B[Write plain text]
+  B <span class="a">--&gt;</span> C{Mermaid parses}
+  C <span class="a">--&gt;</span> D[Live preview]
+  C <span class="a">--&gt;</span> E[Export SVG · PNG]
+  C <span class="a">--&gt;</span> F[Share a link]</pre>
+    </div>
+  </section>
+
+  <section class="stop" data-center="0.55" data-width="0.10">
+    <div class="card">
+      <p class="eyebrow">02 — render</p>
+      <h2>Preview updates <span class="grad">as you type.</span></h2>
+      <p class="lede">Every keystroke re-renders instantly in your browser. Zoom it, theme it, tab between diagrams — <em>it always keeps up.</em></p>
+    </div>
+  </section>
+
+  <section class="stop right" data-center="0.75" data-width="0.10">
+    <div class="card">
+      <p class="eyebrow">03 — branch out</p>
+      <h2>Flowcharts, sequences, gantts &amp; more.</h2>
+      <p class="lede">64 ready-made templates for every kind of team — docs, architecture reviews, client decks, teaching.</p>
+    </div>
+  </section>
+
+  <section class="stop center" data-center="0.97" data-width="0.12">
+    <div class="card">
+      <p class="eyebrow">the whole picture</p>
+      <h2>No signup. Nothing leaves <span class="grad">your browser.</span></h2>
+      <p class="lede">Offline-ready, privacy-first, and free. Your diagrams live where you do.</p>
+      <div class="cta-actions">
+        <a class="btn btn-primary" href="https://simplemermaid.com">🚀 Start Creating</a>
+        <a class="btn btn-ghost" href="https://simplemermaid.com/learn">📚 Learn Mermaid</a>
+      </div>
+      <p class="stats"><span><b>3,000+</b> developers monthly</span><span><b>64</b> templates</span><span><b>0</b> accounts required</span></p>
+      <p class="fineprint">simplemermaid.com — built with three.js</p>
+    </div>
+  </section>
+
+</div>
+
+<div class="spacer" aria-hidden="true"></div>
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.166.1/build/three.module.js"
+  }
+}
+</script>
+
+<script type="module">
+import * as THREE from "three";
+
+if ("scrollRestoration" in history) history.scrollRestoration = "manual";
+
+const prefersReducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+// ---------- scene ----------
+
+const BG = 0x0d1220;
+const canvas = document.getElementById("scene");
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(BG);
+scene.fog = new THREE.Fog(BG, 14, 72);
+
+const camera = new THREE.PerspectiveCamera(55, 1, 0.1, 600);
+
+scene.add(new THREE.HemisphereLight(0x93a2ff, 0x0a0f1e, 1.1));
+const key = new THREE.DirectionalLight(0xbfc8ff, 1.4);
+key.position.set(5, 9, 7);
+scene.add(key);
+
+// faint dev-grid floor
+const grid = new THREE.GridHelper(400, 100, 0x1d2946, 0x161f38);
+grid.position.y = -3.2;
+scene.add(grid);
+
+// ambient purple glow sprites
+function glowTexture(hex) {
+  const c = document.createElement("canvas");
+  c.width = c.height = 256;
+  const g = c.getContext("2d");
+  const grad = g.createRadialGradient(128, 128, 0, 128, 128, 128);
+  grad.addColorStop(0, hex);
+  grad.addColorStop(1, "rgba(0,0,0,0)");
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 256, 256);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+const purpleGlow = glowTexture("rgba(109, 91, 240, 0.85)");
+for (const [x, y, z, s, o] of [[-14, 6, -18, 46, 0.14], [16, 2, -38, 55, 0.12], [0, -2, -55, 60, 0.1]]) {
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: purpleGlow, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: o,
+  }));
+  sp.position.set(x, y, z);
+  sp.scale.setScalar(s);
+  scene.add(sp);
+}
+
+// drifting particles
+const P_COUNT = 220;
+const pPos = new Float32Array(P_COUNT * 3);
+for (let i = 0; i < P_COUNT; i++) {
+  pPos[i * 3] = (Math.random() - 0.5) * 70;
+  pPos[i * 3 + 1] = Math.random() * 16 - 3;
+  pPos[i * 3 + 2] = 15 - Math.random() * 80;
+}
+const pGeo = new THREE.BufferGeometry();
+pGeo.setAttribute("position", new THREE.BufferAttribute(pPos, 3));
+const particles = new THREE.Points(pGeo, new THREE.PointsMaterial({
+  color: 0x8ea0ff, size: 0.09, transparent: true, opacity: 0.55, depthWrite: false,
+}));
+scene.add(particles);
+
+// ---------- node factory ----------
+
+function shapePath(type, w, h) {
+  const s = new THREE.Shape();
+  if (type === "diamond") {
+    s.moveTo(0, h / 2); s.lineTo(w / 2, 0); s.lineTo(0, -h / 2); s.lineTo(-w / 2, 0);
+    s.closePath();
+  } else if (type === "circle") {
+    s.absarc(0, 0, h / 2, 0, Math.PI * 2);
+  } else {
+    const r = type === "stadium" ? h / 2 : 0.35;
+    const x = -w / 2, y = -h / 2;
+    s.moveTo(x + r, y);
+    s.lineTo(x + w - r, y); s.absarc(x + w - r, y + r, r, -Math.PI / 2, 0);
+    s.lineTo(x + w, y + h - r); s.absarc(x + w - r, y + h - r, r, 0, Math.PI / 2);
+    s.lineTo(x + r, y + h); s.absarc(x + r, y + h - r, r, Math.PI / 2, Math.PI);
+    s.lineTo(x, y + r); s.absarc(x + r, y + r, r, Math.PI, Math.PI * 1.5);
+  }
+  return s;
+}
+
+function nodeTexture({ label, type, stroke, blur = 0 }) {
+  const W = 640, H = type === "diamond" || type === "circle" ? 640 : 300;
+  const c = document.createElement("canvas");
+  c.width = W; c.height = H;
+  const g = c.getContext("2d");
+  g.clearRect(0, 0, W, H);
+  const inset = 12;
+  g.lineWidth = 7;
+  g.strokeStyle = stroke;
+  g.fillStyle = "rgba(19, 27, 48, 0.97)";
+  g.beginPath();
+  if (type === "diamond") {
+    g.moveTo(W / 2, inset); g.lineTo(W - inset, H / 2); g.lineTo(W / 2, H - inset); g.lineTo(inset, H / 2);
+    g.closePath();
+  } else if (type === "circle") {
+    g.arc(W / 2, H / 2, W / 2 - inset, 0, Math.PI * 2);
+  } else {
+    const r = type === "stadium" ? (H - inset * 2) / 2 : 44;
+    g.roundRect(inset, inset, W - inset * 2, H - inset * 2, r);
+  }
+  g.fill();
+  g.stroke();
+  if (blur) g.filter = `blur(${blur}px)`;
+  g.fillStyle = "#ffffff";
+  g.font = "600 58px -apple-system, system-ui, 'Segoe UI', Roboto, sans-serif";
+  g.textAlign = "center";
+  g.textBaseline = "middle";
+  g.fillText(label, W / 2, H / 2);
+  g.filter = "none";
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+const bodyMat = new THREE.MeshStandardMaterial({ color: 0x121a30, roughness: 0.55, metalness: 0.25 });
+const nodeGlowTex = glowTexture("rgba(99, 102, 241, 0.9)");
+
+function makeNode({ label, type = "rect", stroke = "#6366f1", pos, w = 4.8, h = 2.0 }) {
+  if (type === "diamond") { w = 3.8; h = 3.8; }
+  if (type === "circle") { w = 3.0; h = 3.0; }
+  const group = new THREE.Group();
+  group.position.set(...pos);
+
+  const glow = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: nodeGlowTex, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0,
+  }));
+  glow.scale.setScalar(Math.max(w, h) * 2.1);
+  glow.position.z = -0.5;
+  group.add(glow);
+
+  const geo = new THREE.ExtrudeGeometry(shapePath(type, w, h), {
+    depth: 0.45, bevelEnabled: true, bevelThickness: 0.05, bevelSize: 0.05, bevelSegments: 2,
+  });
+  geo.translate(0, 0, -0.45 / 2);
+  const body = new THREE.Mesh(geo, bodyMat);
+  group.add(body);
+
+  // two face layers: blurred far away, crisp up close
+  const faceH = type === "diamond" || type === "circle" ? w : w * (300 / 640);
+  const matBlur = new THREE.MeshBasicMaterial({
+    map: nodeTexture({ label, type, stroke, blur: 11 }), transparent: true,
+  });
+  const matSharp = new THREE.MeshBasicMaterial({
+    map: nodeTexture({ label, type, stroke, blur: 0 }), transparent: true, opacity: 0,
+  });
+  const faceBlur = new THREE.Mesh(new THREE.PlaneGeometry(w, faceH), matBlur);
+  faceBlur.position.z = 0.29;
+  group.add(faceBlur);
+  const faceSharp = new THREE.Mesh(new THREE.PlaneGeometry(w, faceH), matSharp);
+  faceSharp.position.z = 0.3;
+  group.add(faceSharp);
+
+  group.scale.setScalar(0.0001);
+  group.visible = false;
+  scene.add(group);
+  return { group, glow, matSharp, matBlur, basePos: [...pos] };
+}
+
+// graph TD — the diagram
+const nodes = {
+  A: makeNode({ label: "💡 Idea", pos: [0, 1.7, 0], stroke: "#8b5cf6", w: 3.6 }),
+  B: makeNode({ label: "Plain text", pos: [0, 1.7, -11] }),
+  C: makeNode({ label: "Parse", type: "diamond", pos: [0, 1.7, -21], stroke: "#a855f7" }),
+  D: makeNode({ label: "Preview", pos: [-6.8, 1.7, -31], w: 4.2 }),
+  E: makeNode({ label: "Export", pos: [0, 1.9, -33], w: 4.2 }),
+  F: makeNode({ label: "Share", pos: [6.8, 1.7, -31], w: 4.2 }),
+  G: makeNode({ label: "100% local", type: "stadium", pos: [0, 1.7, -44], stroke: "#10b981", w: 5.2, h: 2.1 }),
+};
+
+// ---------- edges ----------
+
+const edgeMat = new THREE.MeshBasicMaterial({ color: 0x7c8cf8 });
+const emeraldMat = new THREE.MeshBasicMaterial({ color: 0x10b981 });
+
+function makeEdge(from, to, { mat = edgeMat, bend = 0.45 } = {}) {
+  const a = new THREE.Vector3(...from);
+  const b = new THREE.Vector3(...to);
+  const c1 = a.clone().lerp(b, bend); c1.x = a.x;
+  const c2 = a.clone().lerp(b, 1 - bend); c2.x = b.x;
+  const curve = new THREE.CubicBezierCurve3(a, c1, c2, b);
+  const geo = new THREE.TubeGeometry(curve, 60, 0.09, 8, false);
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.visible = false;
+  scene.add(mesh);
+
+  const cone = new THREE.Mesh(new THREE.ConeGeometry(0.3, 0.7, 12), mat);
+  const tangent = curve.getTangentAt(1);
+  cone.position.copy(b).addScaledVector(tangent, -0.2);
+  cone.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), tangent);
+  cone.scale.setScalar(0.0001);
+  cone.visible = false;
+  scene.add(cone);
+
+  return { mesh, cone, total: geo.index.count };
+}
+
+const N = nodes;
+const gap = 1.15; // start/end edges just outside node borders
+const edges = [
+  makeEdge([0, 1.7, 0 - gap], [0, 1.7, -11 + gap]),
+  makeEdge([0, 1.7, -11 - gap], [0, 1.7, -21 + 1.9]),
+  makeEdge([-1, 1.7, -21 - 1.2], [-6.8, 1.7, -31 + gap]),
+  makeEdge([0, 1.7, -21 - 1.9], [0, 1.9, -33 + gap]),
+  makeEdge([1, 1.7, -21 - 1.2], [6.8, 1.7, -31 + gap]),
+  makeEdge([-6.8, 1.7, -31 - gap], [-0.6, 1.7, -44 + gap], { mat: emeraldMat }),
+  makeEdge([0, 1.9, -33 - gap], [0, 1.7, -44 + gap], { mat: emeraldMat }),
+  makeEdge([6.8, 1.7, -31 - gap], [0.6, 1.7, -44 + gap], { mat: emeraldMat }),
+];
+
+// ---------- reveal schedule ----------
+
+const easeOutBack = (x) => 1 + 2.2 * Math.pow(x - 1, 3) + 1.2 * Math.pow(x - 1, 2);
+const clamp01 = (x) => Math.max(0, Math.min(x, 1));
+
+const nodeSchedule = [
+  [N.A, -0.05, 0.0],
+  [N.B, 0.13, 0.18],
+  [N.C, 0.25, 0.30],
+  [N.D, 0.40, 0.45],
+  [N.E, 0.43, 0.48],
+  [N.F, 0.46, 0.51],
+  [N.G, 0.62, 0.68],
+];
+const edgeSchedule = [
+  [edges[0], 0.08, 0.14],
+  [edges[1], 0.19, 0.26],
+  [edges[2], 0.33, 0.41],
+  [edges[3], 0.35, 0.44],
+  [edges[4], 0.37, 0.47],
+  [edges[5], 0.53, 0.62],
+  [edges[6], 0.55, 0.64],
+  [edges[7], 0.57, 0.66],
+];
+
+// ---------- scroll & camera ----------
+
+let targetP = 0;
+let p = 0;
+
+function readScroll() {
+  const max = document.documentElement.scrollHeight - window.innerHeight;
+  targetP = max > 0 ? Math.min(window.scrollY / max, 1) : 0;
+}
+window.addEventListener("scroll", readScroll, { passive: true });
+
+let mouseX = 0, mouseY = 0;
+window.addEventListener("pointermove", (e) => {
+  mouseX = (e.clientX / window.innerWidth) * 2 - 1;
+  mouseY = (e.clientY / window.innerHeight) * 2 - 1;
+}, { passive: true });
+
+function resize() {
+  renderer.setSize(window.innerWidth, window.innerHeight, false);
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+}
+window.addEventListener("resize", resize);
+resize();
+
+// ---------- overlay stops ----------
+
+const stops = [...document.querySelectorAll(".stop")].map(el => ({
+  el,
+  center: parseFloat(el.dataset.center),
+  width: parseFloat(el.dataset.width),
+}));
+const stNodes = document.getElementById("stNodes");
+const stEdges = document.getElementById("stEdges");
+const blurVeil = document.getElementById("blurVeil");
+
+// ---------- animation ----------
+
+const camPos = new THREE.Vector3();
+const camTarget = new THREE.Vector3();
+const walkPos = new THREE.Vector3();
+const walkTarget = new THREE.Vector3();
+const overviewPos = new THREE.Vector3(7, 42, -23);
+const overviewTarget = new THREE.Vector3(7, 0, -23);
+
+const smoothstep = (x) => x * x * (3 - 2 * x);
+
+let lastTime = performance.now();
+let elapsed = 0;
+
+function frame(now) {
+  const dt = Math.min((now - lastTime) / 1000, 0.05);
+  lastTime = now;
+  elapsed += dt;
+
+  p += (targetP - p) * (prefersReducedMotion ? 1 : Math.min(dt * 4.5, 1));
+
+  // the diagram draws itself as a timed intro after load
+  const q = prefersReducedMotion ? 0.75 : clamp01((elapsed - 0.5) / 2.8) * 0.75;
+
+  // camera blend factor: 1 = top-down overview, 0 = in the flow
+  const t = 1 - smoothstep(clamp01((p - 0.05) / 0.27));
+
+  // reveal nodes
+  let nodeCount = 0;
+  for (const [node, s, e] of nodeSchedule) {
+    const k = clamp01((q - s) / (e - s));
+    if (k >= 1) nodeCount++;
+    node.group.visible = k > 0.001;
+    const sc = k > 0 ? Math.max(easeOutBack(k), 0.0001) : 0.0001;
+    node.group.scale.setScalar(sc);
+    node.glow.material.opacity = k * 0.5;
+    if (!prefersReducedMotion) {
+      node.group.position.y = node.basePos[1] + Math.sin(elapsed * 1.1 + node.basePos[2]) * 0.08 * k;
+      node.group.rotation.y = Math.sin(elapsed * 0.6 + node.basePos[0]) * 0.04 * k;
+    }
+    // lie flat under the top-down view, stand up for the fly-through
+    node.group.rotation.x = -(Math.PI / 2) * t * 0.94;
+    // labels sharpen as the camera gets close
+    const dist = camera.position.distanceTo(node.group.position);
+    const sharp = clamp01((17 - dist) / 8);
+    node.matSharp.opacity = sharp;
+    node.matBlur.opacity = 1 - sharp * 0.85;
+  }
+
+  // draw edges
+  let edgeCount = 0;
+  for (const [edge, s, e] of edgeSchedule) {
+    const k = clamp01((q - s) / (e - s));
+    if (k >= 1) edgeCount++;
+    edge.mesh.visible = k > 0.001;
+    edge.mesh.geometry.setDrawRange(0, Math.floor((edge.total * k) / 3) * 3);
+    const ck = clamp01((k - 0.85) / 0.15);
+    edge.cone.visible = ck > 0.001;
+    edge.cone.scale.setScalar(Math.max(easeOutBack(ck), 0.0001));
+  }
+
+  stNodes.textContent = `${nodeCount}/7`;
+  stEdges.textContent = `${edgeCount}/8`;
+
+  // camera: top-down overview first, then dive in and tour the flow
+  const wp = smoothstep(clamp01((p - 0.25) / 0.75));
+  const camZ = 9 - wp * 43;                               // 9 → -34
+  const px = prefersReducedMotion ? 0 : mouseX;
+  const py = prefersReducedMotion ? 0 : mouseY;
+
+  walkPos.set(px * 1.4 + Math.sin(elapsed * 0.4) * (prefersReducedMotion ? 0 : 0.25), 4.7 - py * 0.6, camZ);
+  walkTarget.set(px * 0.5, 1.2, camZ - 13);
+
+  // curved descent: arc over the top of the flow instead of cutting sideways
+  const dv = 1 - t;
+  const qb = (a, c, b) => a * t * t + 2 * c * t * dv + b * dv * dv;
+  camPos.set(
+    qb(overviewPos.x, 7, walkPos.x),
+    qb(overviewPos.y, 19, walkPos.y),
+    qb(overviewPos.z, 13, walkPos.z)
+  );
+  camTarget.lerpVectors(walkTarget, overviewTarget, smoothstep(t));
+  camera.up.set(0, 1 - t, t).normalize();
+  camera.position.copy(camPos);
+  camera.lookAt(camTarget);
+
+  scene.fog.near = 14 + t * 120;
+  scene.fog.far = 72 + t * 330;
+
+  // drift particles
+  if (!prefersReducedMotion) {
+    particles.rotation.y = Math.sin(elapsed * 0.05) * 0.05;
+    particles.position.y = Math.sin(elapsed * 0.3) * 0.3;
+  }
+
+  // overlay stops
+  for (let i = 0; i < stops.length; i++) {
+    const s = stops[i];
+    const d = Math.abs(p - s.center);
+    const o = clamp01(1.6 - (d / s.width) * 1.6);
+    s.el.style.opacity = o.toFixed(3);
+    s.el.style.transform = `translateY(${(1 - o) * 26}px)`;
+    s.el.style.visibility = o > 0.01 ? "visible" : "hidden";
+    if (i === stops.length - 1) blurVeil.style.opacity = o.toFixed(3);
+  }
+
+  renderer.render(scene, camera);
+  requestAnimationFrame(frame);
+}
+
+readScroll();
+requestAnimationFrame(frame);
+</script>
+
+</body>
+</html>
